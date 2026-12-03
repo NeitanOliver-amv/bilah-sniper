@@ -1,5 +1,5 @@
 extends Node2D
-## Etapa 5: linha de lançamento fixa e disputa de ordem.
+## Etapa 6: IA simples para o Jogador 2.
 ## Arraste o mouse para trás (como na sinuca) e solte para lançar.
 ## Botão direito arrastando = olhar em volta. Tecla R reinicia.
 
@@ -10,6 +10,8 @@ signal jogada_terminou   ## emitido quando TODAS as bilas pararam depois de um l
 @export var arrasto_max: float = 200.0   ## tamanho máximo do arrasto, em pixels
 @export var apostas_por_lado: int = 6    ## provisório: depois vem da tela de aposta (1 a 6)
 @export var quantidade_jogadores: int = 2
+@export var jogadores_ia: Array[bool] = [false, true]   ## true = esse jogador é controlado pela IA
+@export var pausa_ia: float = 1.2                       ## segundos que a IA espera antes de lançar
 @export var inicio_disputa: float = 450.0      ## do centro do triângulo até onde se lança na disputa de ordem
 @export var distancia_disputa: float = 800.0   ## do ponto de lançamento da disputa até a linha
 @export var recuo_inicial: float = 100.0       ## quanto o ponto de partida da PARTIDA fica atrás da linha
@@ -25,6 +27,8 @@ var triangulo: Triangulo
 var gerenciador: GerenciadorPartida
 var camera: CamaraJogo
 var hud: Hud
+var controlador_ia: ControladorIA
+var temporizador_ia: Timer
 var pontos_areia: PackedVector2Array = PackedVector2Array()
 var arrastando: bool = false
 var jogada_ativa: bool = false           ## true do lançamento até todas pararem
@@ -66,6 +70,13 @@ func _ready() -> void:
 	camera.make_current()
 	camera.global_position = bilas_jogadores[0].position   # começa já na bila, sem deslizar
 	camera.reset_smoothing()
+
+	controlador_ia = ControladorIA.new()
+	add_child(controlador_ia)
+	temporizador_ia = Timer.new()
+	temporizador_ia.one_shot = true
+	temporizador_ia.timeout.connect(_executar_jogada_ia)
+	add_child(temporizador_ia)
 
 	gerenciador = GerenciadorPartida.new()
 	add_child(gerenciador)
@@ -134,7 +145,7 @@ func _unhandled_input(evento: InputEvent) -> void:
 	if evento is InputEventKey and evento.pressed and evento.keycode == KEY_R:
 		get_tree().reload_current_scene()   # reinicia a partida (atalho de teste)
 		return
-	if gerenciador.terminada:
+	if gerenciador.terminada or _vez_da_ia():
 		return
 	if evento is InputEventMouseButton and evento.button_index == MOUSE_BUTTON_LEFT:
 		if evento.pressed and not jogada_ativa:
@@ -158,12 +169,41 @@ func _lancar() -> void:
 	var vetor := _vetor_arrasto()
 	if vetor.length() < 10.0:
 		return  # arrasto muito curto, ignora
-	var forca := vetor.length() / arrasto_max * forca_max
-	bila_da_vez().lancar(vetor, forca)
+	_executar_lancamento(vetor, vetor.length() / arrasto_max * forca_max)
+
+
+func _executar_lancamento(direcao: Vector2, forca: float) -> void:
+	# Usado tanto pelo jogador (mouse) quanto pela IA.
+	bila_da_vez().lancar(direcao, forca)
 	jogada_ativa = true
 	frames_espera = 3
 	camera.pode_arrastar = false      # durante a jogada a câmera só acompanha a bila
 	camera.seguir(bila_da_vez())
+
+
+func _vez_da_ia() -> bool:
+	return gerenciador.vez_atual < jogadores_ia.size() and jogadores_ia[gerenciador.vez_atual]
+
+
+func _alvos_em_jogo() -> Array[Bila]:
+	var alvos: Array[Bila] = []
+	for bila in bilas_alvo:
+		if bilas.has(bila) and not bila.conquistada:
+			alvos.append(bila)
+	return alvos
+
+
+func _executar_jogada_ia() -> void:
+	if gerenciador.terminada or jogada_ativa or not _vez_da_ia():
+		return
+	var impulso := Vector2.ZERO
+	if gerenciador.fase == GerenciadorPartida.Fase.ORDEM:
+		impulso = controlador_ia.decidir_disputa(bila_da_vez(), linha_x, forca_max)
+	else:
+		impulso = controlador_ia.decidir_partida(bila_da_vez(), _alvos_em_jogo(), triangulo, forca_max)
+	if impulso.length() < 1.0:
+		return
+	_executar_lancamento(impulso.normalized(), impulso.length())
 
 
 func _physics_process(_delta: float) -> void:
@@ -249,6 +289,8 @@ func _ao_ordem_definida(nova_ordem: Array[int]) -> void:
 func _ao_vez_mudar(_indice: int) -> void:
 	camera.seguir(bila_da_vez())     # a câmera vai até a bila de quem joga
 	_atualizar_hud()
+	if _vez_da_ia() and not gerenciador.terminada:
+		temporizador_ia.start(pausa_ia)
 
 
 func _atualizar_hud() -> void:
