@@ -6,7 +6,7 @@ signal parou
 
 @export var raio: float = 10.0
 @export var cor: Color = Color.CORNFLOWER_BLUE
-@export var atrito: float = 1.5         ## quanto maior, mais rápido a bila para
+@export var atrito: float = 2.0         ## quanto maior, mais rápido a bila para
 @export var limite_parada: float = 8.0   ## abaixo dessa velocidade (px/s) a bila é considerada parada
 
 var em_movimento: bool = false           ## atualizado sozinho, vale para qualquer bila

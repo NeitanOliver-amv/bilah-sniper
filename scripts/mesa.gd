@@ -1,21 +1,31 @@
 extends Node2D
-## Etapa 4: mesa com turnos entre dois jogadores (ambos no mouse).
-## Arraste o mouse para trás (como na sinuca) e solte para lançar. Tecla R reinicia.
+## Etapa 5: linha de lançamento fixa e disputa de ordem.
+## Arraste o mouse para trás (como na sinuca) e solte para lançar.
+## Botão direito arrastando = olhar em volta. Tecla R reinicia.
 
 signal jogada_terminou   ## emitido quando TODAS as bilas pararam depois de um lançamento
 
-@export var area_jogo: Rect2 = Rect2(100, 60, 1080, 600)
+@export var area_jogo: Rect2 = Rect2(0, 0, 2400, 1200)
 @export var forca_max: float = 1600.0    ## impulso aplicado com o arrasto no máximo
 @export var arrasto_max: float = 200.0   ## tamanho máximo do arrasto, em pixels
 @export var apostas_por_lado: int = 6    ## provisório: depois vem da tela de aposta (1 a 6)
 @export var quantidade_jogadores: int = 2
+@export var inicio_disputa: float = 450.0      ## do centro do triângulo até onde se lança na disputa de ordem
+@export var distancia_disputa: float = 800.0   ## do ponto de lançamento da disputa até a linha
+@export var recuo_inicial: float = 100.0       ## quanto o ponto de partida da PARTIDA fica atrás da linha
 
 var cores_jogadores: Array[Color] = [Color.ORANGE, Color.LIME_GREEN]
 var bilas: Array[Bila] = []              ## todas as bilas em jogo
 var bilas_jogadores: Array[Bila] = []    ## uma bila de lançamento por jogador
+var posicoes_iniciais: Array[Vector2] = []   ## ponto de partida de cada jogador, atrás da linha
+var bilas_alvo: Array[Bila] = []             ## bilas apostadas dentro do triângulo
+var posicoes_alvo: Array[Vector2] = []       ## posição original de cada bila alvo
+var linha_x: float = 0.0                 ## a linha de lançamento é vertical, nesta posição x
 var triangulo: Triangulo
 var gerenciador: GerenciadorPartida
-var texto_final: String = ""
+var camera: CamaraJogo
+var hud: Hud
+var pontos_areia: PackedVector2Array = PackedVector2Array()
 var arrastando: bool = false
 var jogada_ativa: bool = false           ## true do lançamento até todas pararem
 var frames_espera: int = 0               ## dá tempo da física começar a mover as bilas
@@ -24,24 +34,44 @@ var ponto_atual: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
+	_criar_areia()
 	_criar_paredes(area_jogo)
 
 	triangulo = Triangulo.new()
-	triangulo.position = Vector2(850, 360)
+	triangulo.position = area_jogo.position + Vector2(area_jogo.size.x * 0.8, area_jogo.size.y * 0.5)
 	add_child(triangulo)
 
+	# Disposição, da esquerda para a direita: [partida] [linha] ... [disputa] [triângulo]
+	# - Na disputa de ordem, todos lançam de perto do triângulo, em direção à linha.
+	# - Depois da disputa, todos vão para o ponto de partida, atrás da linha (linha fixa).
+	var x_disputa := triangulo.position.x - inicio_disputa
+	linha_x = x_disputa - distancia_disputa
+	var x_inicial := linha_x - recuo_inicial
 	for i in quantidade_jogadores:
-		var y := 360.0 + (i - (quantidade_jogadores - 1) / 2.0) * 100.0
-		bilas_jogadores.append(_criar_bila(Vector2(300, y), cores_jogadores[i]))
+		var y := area_jogo.get_center().y + (i - (quantidade_jogadores - 1) / 2.0) * 100.0
+		posicoes_iniciais.append(Vector2(x_inicial, y))              # onde a partida começa
+		bilas_jogadores.append(_criar_bila(Vector2(x_disputa, y), cores_jogadores[i]))
 
 	var posicoes := triangulo.posicoes_para_bilas(apostas_por_lado * 2, 16.0)
 	for posicao in posicoes:
-		_criar_bila(posicao, Color.CORNFLOWER_BLUE)
+		bilas_alvo.append(_criar_bila(posicao, Color.CORNFLOWER_BLUE))
+		posicoes_alvo.append(posicao)
+
+	hud = Hud.new()
+	add_child(hud)
+
+	camera = CamaraJogo.new()
+	add_child(camera)
+	camera.definir_limites(area_jogo)
+	camera.make_current()
+	camera.global_position = bilas_jogadores[0].position   # começa já na bila, sem deslizar
+	camera.reset_smoothing()
 
 	gerenciador = GerenciadorPartida.new()
 	add_child(gerenciador)
-	gerenciador.vez_mudou.connect(func(_indice: int) -> void: queue_redraw())
-	gerenciador.placar_mudou.connect(queue_redraw)
+	gerenciador.vez_mudou.connect(_ao_vez_mudar)
+	gerenciador.placar_mudou.connect(_atualizar_hud)
+	gerenciador.ordem_definida.connect(_ao_ordem_definida)
 	gerenciador.partida_terminou.connect(_ao_partida_terminar)
 
 	triangulo.bila_saiu.connect(_ao_bila_sair_do_triangulo)
@@ -51,6 +81,17 @@ func _ready() -> void:
 
 func bila_da_vez() -> Bila:
 	return bilas_jogadores[gerenciador.vez_atual]
+
+
+func _criar_areia() -> void:
+	# Pontinhos fixos na areia, só para dar a sensação de movimento da câmera.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12345
+	var quantidade := int(area_jogo.get_area() / 5000.0)
+	for i in quantidade:
+		pontos_areia.append(Vector2(
+			rng.randf_range(area_jogo.position.x, area_jogo.end.x),
+			rng.randf_range(area_jogo.position.y, area_jogo.end.y)))
 
 
 func _criar_bila(posicao: Vector2, cor: Color) -> Bila:
@@ -80,6 +121,13 @@ func _criar_paredes(r: Rect2) -> void:
 		corpo.position = lado.get_center()
 		corpo.add_child(forma)
 		add_child(corpo)
+
+
+func _teleportar(bila: Bila, destino: Vector2) -> void:
+	# Move uma bila de física para outro lugar sem que o motor desfaça a mudança.
+	PhysicsServer2D.body_set_state(bila.get_rid(),
+		PhysicsServer2D.BODY_STATE_TRANSFORM, Transform2D(0.0, destino))
+	bila.linear_velocity = Vector2.ZERO
 
 
 func _unhandled_input(evento: InputEvent) -> void:
@@ -114,6 +162,8 @@ func _lancar() -> void:
 	bila_da_vez().lancar(vetor, forca)
 	jogada_ativa = true
 	frames_espera = 3
+	camera.pode_arrastar = false      # durante a jogada a câmera só acompanha a bila
+	camera.seguir(bila_da_vez())
 
 
 func _physics_process(_delta: float) -> void:
@@ -133,6 +183,8 @@ func _ao_bila_sair_do_triangulo(bila: Bila) -> void:
 	# As bilas dos jogadores podem sair sem ser conquistadas. Só as bilas alvo contam.
 	if bilas_jogadores.has(bila) or bila.conquistada or not bilas.has(bila):
 		return
+	if gerenciador.fase == GerenciadorPartida.Fase.ORDEM:
+		return   # na disputa não há conquista; a bila será recolocada ao fim dela
 	bila.conquistada = true
 	gerenciador.registrar_conquista()
 	# A bila continua deslizando; ela só some quando parar (veja _ao_bila_parar).
@@ -165,36 +217,61 @@ func _contar_bilas_alvo() -> int:
 
 
 func _ao_terminar_jogada() -> void:
-	gerenciador.finalizar_jogada(_contar_bilas_alvo())
+	camera.pode_arrastar = true
+	if gerenciador.fase == GerenciadorPartida.Fase.ORDEM:
+		# Mede onde a bila parou em relação à linha. Ultrapassar = passar da linha
+		# (a bila foi lançada para a esquerda, em direção a ela).
+		var bila := bila_da_vez()
+		gerenciador.registrar_lancamento_ordem(
+			absf(bila.position.x - linha_x), bila.position.x < linha_x)
+	else:
+		gerenciador.finalizar_jogada(_contar_bilas_alvo())
+
+
+func _ao_ordem_definida(nova_ordem: Array[int]) -> void:
+	# Terminou a disputa: os jogadores vão para o ponto de partida, atrás da linha.
+	for i in quantidade_jogadores:
+		_teleportar(bilas_jogadores[i], posicoes_iniciais[i])
+	# E as bilas do triângulo voltam ao lugar, caso a disputa tenha mexido nelas.
+	for i in bilas_alvo.size():
+		if bilas.has(bilas_alvo[i]):
+			_teleportar(bilas_alvo[i], posicoes_alvo[i])
+	var nomes := PackedStringArray()
+	for indice in nova_ordem:
+		nomes.append("J%d" % (indice + 1))
+	hud.mostrar_final("Ordem: " + " → ".join(nomes))
+	queue_redraw()
+	await get_tree().create_timer(2.5).timeout
+	if not gerenciador.terminada:
+		hud.mostrar_final(" ")
+
+
+func _ao_vez_mudar(_indice: int) -> void:
+	camera.seguir(bila_da_vez())     # a câmera vai até a bila de quem joga
+	_atualizar_hud()
+
+
+func _atualizar_hud() -> void:
+	hud.atualizar(gerenciador.coletadas, gerenciador.vez_atual, cores_jogadores,
+		gerenciador.terminada, gerenciador.fase == GerenciadorPartida.Fase.ORDEM)
 
 
 func _ao_partida_terminar(vencedor: int) -> void:
 	if vencedor == -1:
-		texto_final = "Empate!  (R para reiniciar)"
+		hud.mostrar_final("Empate!  (R para reiniciar)")
 	else:
-		texto_final = "Jogador %d venceu!  (R para reiniciar)" % (vencedor + 1)
-	queue_redraw()
+		hud.mostrar_final("Jogador %d venceu!  (R para reiniciar)" % (vencedor + 1))
+	_atualizar_hud()
 
 
 func _draw() -> void:
-	var fonte := ThemeDB.fallback_font
 	draw_rect(area_jogo, Color("#d9c28f"))  # areia provisória
-
-	# Placar à esquerda, vez à direita (provisório; depois vira o HUD de verdade)
-	var placar := "  ".join(PackedStringArray(
-		Array(range(quantidade_jogadores)).map(
-			func(i: int) -> String: return "J%d: %d" % [i + 1, gerenciador.coletadas[i]])))
-	draw_string(fonte, Vector2(110, 40), placar,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)
-	if not gerenciador.terminada:
-		draw_string(fonte, Vector2(700, 40), "Vez: Jogador %d" % (gerenciador.vez_atual + 1),
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 24, cores_jogadores[gerenciador.vez_atual])
-
+	for ponto in pontos_areia:
+		draw_circle(ponto, 3.0, Color("#c4a96f"))
+	# A linha de lançamento é fixa e fica visível o jogo inteiro.
+	draw_line(Vector2(linha_x, area_jogo.position.y), Vector2(linha_x, area_jogo.end.y),
+		Color("#5a4630"), 6.0)
 	if arrastando:
 		var vetor := _vetor_arrasto()
 		var origem := bila_da_vez().position
 		draw_line(origem, origem + vetor, Color.WHITE, 3.0)
-
-	if texto_final != "":
-		draw_string(fonte, Vector2(area_jogo.position.x, area_jogo.get_center().y),
-			texto_final, HORIZONTAL_ALIGNMENT_CENTER, area_jogo.size.x, 48, Color("#3b2a14"))
