@@ -12,7 +12,7 @@ signal jogada_terminou   ## emitido quando TODAS as bilas pararam depois de um l
 @export var quantidade_jogadores: int = 2
 @export var jogadores_ia: Array[bool] = [false, true]   ## true = esse jogador é controlado pela IA
 @export var pausa_ia: float = 1.2                       ## segundos que a IA espera antes de lançar
-@export var inicio_disputa: float = 450.0      ## do centro do triângulo até onde se lança na disputa de ordem
+@export var inicio_disputa: float = 300.0      ## do centro do triângulo até onde se lança na disputa de ordem
 @export var distancia_disputa: float = 800.0   ## do ponto de lançamento da disputa até a linha
 @export var recuo_inicial: float = 100.0       ## quanto o ponto de partida da PARTIDA fica atrás da linha
 
