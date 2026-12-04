@@ -1,4 +1,5 @@
 # SGDD — Bila Sniper
+
 **Título provisório**
 
 **Autor:** @Natan
@@ -77,7 +78,7 @@ Após escolher o modo, o jogador acessa:
 
 O cenário básico apresenta:
 
-- **Terreno de areia em 2D, visto de cima**, com uma composição semelhante à superfície de uma mesa de sinuca mas com uma area maior que a tela (2400 × 1200).
+- **Terreno de areia em 2D, visto de cima**, com uma composição semelhante à superfície de uma mesa de sinuca mas com uma área maior que a tela (2400 × 1200).
 - **Pedras espalhadas** pelo terreno.
 - **Pés de pessoas usando chinelos** ao redor do campo.
 
@@ -149,17 +150,20 @@ Após selecionar a skin e o cenário, o jogador acessa a **tela de aposta**, na 
 O campo apresenta:
 
 - **Triângulo riscado no chão.**
-- **Linha de lançamento**, posicionada a uma distância fixa, inspirada na distância de aproximadamente 3 metros da brincadeira real.
+- **Linha de lançamento**, posicionada a uma distância fixa, inspirada na distância de aproximadamente 3 metros da brincadeira real. A linha permanece fixa durante toda a partida.
 
 #### Disputa pela ordem de jogada
 
 Antes de começar a disputa pelas bilas, ocorre uma disputa para determinar quem joga primeiro.
 
-*Essa mecânica sera reaproveitada para lógica do modo Distância, previsto para versões futuras.*
+*Essa mecânica será reaproveitada para lógica do modo Distância, previsto para versões futuras.*
 
-1. Cada participante lança uma bila em direção à linha de lançamento.
+1. Cada participante lança, de perto do triângulo, uma bila em direção à linha de lançamento.
 2. Quem parar mais perto da linha, sem ultrapassá-la, joga primeiro.
 3. Quem ultrapassar a linha joga por último.
+4. Depois da disputa, todos começam a partida no mesmo ponto atrás da linha, e as bilas do triângulo, se tiverem sido movidas, voltam ao lugar.
+
+Durante a disputa não há conquista de bilas.
 
 #### Regras de jogada
 
@@ -170,6 +174,12 @@ Após definir a ordem, os participantes começam a lançar suas bilas para ticar
 - *A bila lançada permanece no local em que parou.*
 - *A vez alterna entre os participantes até que uma nova conquista permita repetir a jogada.*
 - *Uma bila de um jogador que esteja parada dentro do triângulo não pode ser conquistada pelo adversário.*
+
+#### IA do adversário
+
+- *Na disputa de ordem, a IA lança em direção à linha, tentando parar um pouco antes dela.*
+- *Na partida, escolhe a bila mais fácil de empurrar para fora do triângulo e mira nela.*
+- *Direção e força têm um pequeno erro; há um único nível de dificuldade na V1.*
 
 #### Contagem e condição de vitória
 
@@ -245,11 +255,11 @@ Quando o objetivo do modo é concluído ou ocorre uma condição de falha, *a pa
 
 A tela apresenta o resultado correspondente ao modo:
 
-| Modo               | Resultado exibido                    |
-| ------------------ | ------------------------------------ |
+| Modo | Resultado exibido |
+| --- | --- |
 | Clássico Triângulo | Contagem final de bilas conquistadas |
-| Velocidade         | Tempo gasto para concluir o objetivo |
-| Tiro ao Alvo       | Sequência de acertos consecutivos    |
+| Velocidade | Tempo gasto para concluir o objetivo |
+| Tiro ao Alvo | Sequência de acertos consecutivos |
 
 A interface oferece os seguintes botões:
 
@@ -356,7 +366,7 @@ A tela de Conquistas será o ponto de partida para essa coleção.
 #### Clássico Triângulo
 
 - [ ] Gerenciador de partida: turnos entre jogador e IA, contagem por jogador e fim da partida.
-- [ ] Disputa de ordem por proximidade da linha, reaproveitando a lógica do modo Distância; quem ultrapassa joga por último.
+- [ ] Disputa de ordem: lançamento de perto do triângulo em direção à linha, medição de quem parou mais perto sem ultrapassar (reaproveitando a lógica do modo Distância), e, ao final, jogadores levados para trás da linha e bilas do triângulo recolocadas.
 - [ ] Sistema de aposta entre 1 e 6 bilas.
 - [ ] Posicionamento das bilas apostadas dentro do triângulo.
 - [ ] Mecânica de conquista de bilas.
