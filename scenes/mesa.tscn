@@ -4,3 +4,21 @@
 
 [node name="Mesa" type="Node2D" unique_id=1019560211]
 script = ExtResource("1_3koje")
+modo_inicial = null
+area_jogo = null
+forca_max = null
+arrasto_max = null
+apostas_por_lado = null
+quantidade_jogadores = null
+jogadores_ia = null
+pausa_ia = null
+cena_menu = null
+inicio_disputa = null
+distancia_disputa = null
+recuo_inicial = null
+tempo_velocidade = null
+jogadas_desafio = null
+inicio_velocidade = null
+inicio_tiro = null
+distancia_min_alvo = null
+distancia_max_alvo = null

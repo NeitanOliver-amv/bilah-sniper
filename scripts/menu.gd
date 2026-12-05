@@ -4,12 +4,11 @@ extends Control
 
 @export_file("*.tscn") var cena_partida: String = "res://scenes/mesa.tscn"
 
-# "disponivel" = pode ser escolhido. Ao implementar Velocidade e Tiro ao Alvo (etapa 9),
-# troque para true.
+# "disponivel" = pode ser escolhido.
 const MODOS: Array[Dictionary] = [
 	{"id": "classico", "nome": "Clássico Triângulo", "disponivel": true},
-	{"id": "velocidade", "nome": "Velocidade (em breve)", "disponivel": false},
-	{"id": "tiro_ao_alvo", "nome": "Tiro ao Alvo (em breve)", "disponivel": false},
+	{"id": "velocidade", "nome": "Velocidade", "disponivel": true},
+	{"id": "tiro_ao_alvo", "nome": "Tiro ao Alvo", "disponivel": true},
 	{"id": "dano", "nome": "x1 de Dano (bloqueado)", "disponivel": false},
 	{"id": "pontuacao", "nome": "Pontuação (bloqueado)", "disponivel": false},
 	{"id": "distancia", "nome": "Distância (bloqueado)", "disponivel": false},
@@ -48,7 +47,8 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("#d9c28f"))
 	var largura := maxf(size.x, 1.0)
 	for ponto in pontos_fundo:
-		draw_circle(Vector2(fposmod(ponto.x + deslocamento, largura), ponto.y), 3.0, Color("#c4a96f"))
+		var x := fposmod(ponto.x + deslocamento, largura)
+		draw_rect(Rect2(x - 3.0, ponto.y - 3.0, 6.0, 6.0), Color("#c4a96f"))
 
 
 # ---------- Montagem das telas ----------
@@ -93,6 +93,11 @@ func _montar_telas() -> void:
 	aposta.add_child(deslizante_aposta)
 	_ao_mudar_aposta(deslizante_aposta.value)
 	_botao(aposta, "Começar partida", _iniciar_partida)
+
+	var dificuldade := _nova_tela("dificuldade", "Dificuldade")
+	_botao(dificuldade, "Padrão: 2 minutos", _escolher_dificuldade.bind(0))
+	_botao(dificuldade, "Desafio: 2 minutos e 3 jogadas", _escolher_dificuldade.bind(1))
+	_botao(dificuldade, "Sem parar: 2 minutos, tiros contínuos", _escolher_dificuldade.bind(2))
 
 	var conquistas := _nova_tela("conquistas", "Conquistas")
 	_label(conquistas, 24, "Total de bilas conquistadas, melhor tempo no Velocidade\ne maior sequência no Tiro ao Alvo.\n\nEm breve.")
@@ -198,10 +203,18 @@ func _escolher_modo(id: String) -> void:
 
 func _escolher_cenario(indice: int) -> void:
 	GameState.cenario = indice
-	if GameState.modo == "classico":
-		_ir_para("aposta")               # só o Clássico tem aposta
-	else:
-		_iniciar_partida()
+	match GameState.modo:
+		"classico":
+			_ir_para("aposta")            # só o Clássico tem aposta
+		"velocidade":
+			_ir_para("dificuldade")       # só o Velocidade tem dificuldade
+		_:
+			_iniciar_partida()
+
+
+func _escolher_dificuldade(nivel: int) -> void:
+	GameState.dificuldade = nivel
+	_iniciar_partida()
 
 
 func _ao_mudar_aposta(valor: float) -> void:

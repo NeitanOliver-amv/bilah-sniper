@@ -1,10 +1,12 @@
 extends Node2D
-## Etapa 8: menus; a partida usa as escolhas do menu.
+## Etapa 9: três modos (Clássico Triângulo, Velocidade e Tiro ao Alvo) sobre a mesma mesa.
 ## Arraste o mouse para trás (como na sinuca) e solte para lançar.
 ## Botão direito arrastando = olhar em volta. Tecla R reinicia.
 
 signal jogada_terminou   ## emitido quando TODAS as bilas pararam depois de um lançamento
 
+## Modo usado quando a cena roda direto (F6). Vindo do menu, vale o modo escolhido lá.
+@export_enum("classico", "velocidade", "tiro_ao_alvo") var modo_inicial: String = "classico"
 @export var area_jogo: Rect2 = Rect2(0, 0, 2400, 1200)
 @export var forca_max: float = 1600.0    ## impulso aplicado com o arrasto no máximo
 @export var arrasto_max: float = 200.0   ## tamanho máximo do arrasto, em pixels
@@ -14,8 +16,21 @@ signal jogada_terminou   ## emitido quando TODAS as bilas pararam depois de um l
 @export var pausa_ia: float = 1.2                       ## segundos que a IA espera antes de lançar
 @export_file("*.tscn") var cena_menu: String = "res://menu/menu.tscn"   ## destino do botão Voltar ao menu
 @export var inicio_disputa: float = 450.0      ## do centro do triângulo até onde se lança na disputa de ordem
-@export var distancia_disputa: float = 800.0   ## do ponto de lançamento da disputa até a linha
+@export var distancia_disputa: float = 1000.0   ## do ponto de lançamento da disputa até a linha
 @export var recuo_inicial: float = 100.0       ## quanto o ponto de partida da PARTIDA fica atrás da linha
+
+# Velocidade
+@export var tempo_velocidade: float = 120.0    ## tempo máximo, em segundos
+@export var jogadas_desafio: int = 3           ## limite de jogadas na dificuldade Desafio
+@export var inicio_velocidade: Vector2 = Vector2(300, 600)
+@export var layout_velocidade: PackedVector2Array = PackedVector2Array([
+	Vector2(700, 520), Vector2(780, 690), Vector2(1100, 560),
+	Vector2(1190, 700), Vector2(1550, 600), Vector2(1650, 480)])   ## onde ficam as bilas a ticar
+
+# Tiro ao Alvo
+@export var inicio_tiro: Vector2 = Vector2(1200, 600)   ## posição fixa da bila do jogador
+@export var distancia_min_alvo: float = 250.0           ## alvo nunca nasce mais perto que isto
+@export var distancia_max_alvo: float = 650.0           ## nem mais longe (precisa ser alcançável)
 
 var cores_jogadores: Array[Color] = [Color.ORANGE, Color.LIME_GREEN]
 var bilas: Array[Bila] = []              ## todas as bilas em jogo
@@ -28,9 +43,13 @@ var triangulo: Triangulo
 var gerenciador: GerenciadorPartida
 var camera: CamaraJogo
 var hud: Hud
+var modo: String = "classico"
+var sem_parar: bool = false             ## Velocidade: pode lançar de novo com a bila ainda andando
+var alvo_tiro: Bila                      ## Tiro ao Alvo: o alvo da vez
+var regras_velocidade: RegrasVelocidade
+var regras_tiro: RegrasTiroAoAlvo
 var controlador_ia: ControladorIA
 var temporizador_ia: Timer
-var pontos_areia: PackedVector2Array = PackedVector2Array()
 var arrastando: bool = false
 var jogada_ativa: bool = false           ## true do lançamento até todas pararem
 var frames_espera: int = 0               ## dá tempo da física começar a mover as bilas
@@ -39,15 +58,50 @@ var ponto_atual: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
-	# Se a partida veio do menu, usa as escolhas feitas lá (aposta e skins).
+	modo = modo_inicial
+	# Se a partida veio do menu, usa as escolhas feitas lá (modo, aposta e skins).
 	# Rodando a cena direto (F6), vale o que está no Inspetor.
 	if GameState.configurada:
+		modo = GameState.modo
 		apostas_por_lado = GameState.aposta
 		cores_jogadores = [GameState.SKINS[GameState.skin],
 			GameState.SKINS[GameState.skin_do_adversario()]]
 	_criar_areia()
 	_criar_paredes(area_jogo)
 
+	hud = Hud.new()
+	add_child(hud)
+	hud.menu_disponivel = ResourceLoader.exists(cena_menu)
+	hud.reiniciar_pedido.connect(_reiniciar)
+	hud.menu_pedido.connect(_voltar_ao_menu)
+
+	camera = CamaraJogo.new()
+	add_child(camera)
+	camera.definir_limites(area_jogo)
+	camera.make_current()
+
+	jogada_terminou.connect(_ao_terminar_jogada)
+	match modo:
+		"velocidade":
+			_preparar_velocidade()
+		"tiro_ao_alvo":
+			_preparar_tiro()
+		_:
+			_preparar_classico()
+
+
+func bila_da_vez() -> Bila:
+	if modo == "classico":
+		return bilas_jogadores[gerenciador.vez_atual]
+	return bilas_jogadores[0]          # nos outros modos só há um jogador
+
+
+func _posicionar_camera_inicial() -> void:
+	camera.global_position = bilas_jogadores[0].position   # começa já na bila, sem deslizar
+	camera.reset_smoothing()
+
+
+func _preparar_classico() -> void:
 	triangulo = Triangulo.new()
 	triangulo.position = area_jogo.position + Vector2(area_jogo.size.x * 0.8, area_jogo.size.y * 0.5)
 	add_child(triangulo)
@@ -67,19 +121,7 @@ func _ready() -> void:
 	for posicao in posicoes:
 		bilas_alvo.append(_criar_bila(posicao, Color.CORNFLOWER_BLUE))
 		posicoes_alvo.append(posicao)
-
-	hud = Hud.new()
-	add_child(hud)
-	hud.menu_disponivel = ResourceLoader.exists(cena_menu)
-	hud.reiniciar_pedido.connect(_reiniciar)
-	hud.menu_pedido.connect(_voltar_ao_menu)
-
-	camera = CamaraJogo.new()
-	add_child(camera)
-	camera.definir_limites(area_jogo)
-	camera.make_current()
-	camera.global_position = bilas_jogadores[0].position   # começa já na bila, sem deslizar
-	camera.reset_smoothing()
+	_posicionar_camera_inicial()
 
 	controlador_ia = ControladorIA.new()
 	add_child(controlador_ia)
@@ -96,23 +138,47 @@ func _ready() -> void:
 	gerenciador.partida_terminou.connect(_ao_partida_terminar)
 
 	triangulo.bila_saiu.connect(_ao_bila_sair_do_triangulo)
-	jogada_terminou.connect(_ao_terminar_jogada)
 	gerenciador.iniciar(quantidade_jogadores)
 
 
-func bila_da_vez() -> Bila:
-	return bilas_jogadores[gerenciador.vez_atual]
+func _preparar_velocidade() -> void:
+	bilas_jogadores.append(_criar_bila(inicio_velocidade, cores_jogadores[0]))
+	for posicao in layout_velocidade:
+		bilas_alvo.append(_criar_bila(posicao, Color.CORNFLOWER_BLUE))
+	_posicionar_camera_inicial()
+
+	regras_velocidade = RegrasVelocidade.new()
+	add_child(regras_velocidade)
+	regras_velocidade.estado_mudou.connect(_atualizar_hud)
+	regras_velocidade.terminou.connect(_ao_velocidade_terminar)
+	var limite := -1                       # padrão e sem parar: só o tempo
+	if GameState.dificuldade == 1:
+		limite = jogadas_desafio           # desafio: tempo e jogadas
+	sem_parar = GameState.dificuldade == 2
+	regras_velocidade.iniciar(tempo_velocidade, limite, bilas_alvo.size())
+	camera.seguir(bila_da_vez())
+
+
+func _preparar_tiro() -> void:
+	bilas_jogadores.append(_criar_bila(inicio_tiro, cores_jogadores[0]))
+	_posicionar_camera_inicial()
+
+	regras_tiro = RegrasTiroAoAlvo.new()
+	add_child(regras_tiro)
+	regras_tiro.estado_mudou.connect(_atualizar_hud)
+	regras_tiro.novo_alvo_pedido.connect(_novo_alvo)
+	regras_tiro.terminou.connect(_ao_tiro_terminar)
+	_novo_alvo()
+	_atualizar_hud()
+	camera.seguir(bila_da_vez())
 
 
 func _criar_areia() -> void:
-	# Pontinhos fixos na areia, só para dar a sensação de movimento da câmera.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 12345
-	var quantidade := int(area_jogo.get_area() / 5000.0)
-	for i in quantidade:
-		pontos_areia.append(Vector2(
-			rng.randf_range(area_jogo.position.x, area_jogo.end.x),
-			rng.randf_range(area_jogo.position.y, area_jogo.end.y)))
+	# A areia é um nó à parte, desenhado uma única vez (a mesa só redesenha mira e alvo).
+	var areia := Areia.new()
+	areia.area = area_jogo
+	areia.show_behind_parent = true      # fica atrás do que a mesa e as bilas desenham
+	add_child(areia)
 
 
 func _criar_bila(posicao: Vector2, cor: Color) -> Bila:
@@ -155,18 +221,18 @@ func _unhandled_input(evento: InputEvent) -> void:
 	if evento is InputEventKey and evento.pressed and evento.keycode == KEY_R:
 		get_tree().reload_current_scene()   # reinicia a partida (atalho de teste)
 		return
-	if gerenciador.terminada or _vez_da_ia():
+	if _partida_encerrada() or _vez_da_ia():
 		return
 	if evento is InputEventMouseButton and evento.button_index == MOUSE_BUTTON_LEFT:
-		if evento.pressed and not jogada_ativa:
+		if evento.pressed and (not jogada_ativa or sem_parar):
 			arrastando = true
-			ponto_inicial = get_global_mouse_position()
+			ponto_inicial = get_viewport().get_mouse_position()   # na tela, não no campo
 			ponto_atual = ponto_inicial
 		elif not evento.pressed and arrastando:
 			arrastando = false
 			_lancar()
 	elif evento is InputEventMouseMotion and arrastando:
-		ponto_atual = get_global_mouse_position()
+		ponto_atual = get_viewport().get_mouse_position()
 	queue_redraw()
 
 
@@ -184,7 +250,11 @@ func _lancar() -> void:
 
 func _executar_lancamento(direcao: Vector2, forca: float) -> void:
 	# Usado tanto pelo jogador (mouse) quanto pela IA.
+	if sem_parar:
+		bila_da_vez().linear_velocity = Vector2.ZERO   # o novo tiro substitui o movimento atual
 	bila_da_vez().lancar(direcao, forca)
+	if modo == "velocidade":
+		regras_velocidade.registrar_lancamento()
 	jogada_ativa = true
 	frames_espera = 3
 	camera.pode_arrastar = false      # durante a jogada a câmera só acompanha a bila
@@ -192,13 +262,26 @@ func _executar_lancamento(direcao: Vector2, forca: float) -> void:
 
 
 func _vez_da_ia() -> bool:
+	if modo != "classico":
+		return false
 	return gerenciador.vez_atual < jogadores_ia.size() and jogadores_ia[gerenciador.vez_atual]
+
+
+func _partida_encerrada() -> bool:
+	match modo:
+		"velocidade":
+			return regras_velocidade.terminada
+		"tiro_ao_alvo":
+			return regras_tiro.terminada
+		_:
+			return gerenciador.terminada
 
 
 func _alvos_em_jogo() -> Array[Bila]:
 	var alvos: Array[Bila] = []
 	for bila in bilas_alvo:
-		if bilas.has(bila) and not bila.conquistada:
+		# Bilas conquistadas são liberadas da memória: confira se ainda existe antes de usar.
+		if is_instance_valid(bila) and bilas.has(bila) and not bila.conquistada:
 			alvos.append(bila)
 	return alvos
 
@@ -217,14 +300,21 @@ func _executar_jogada_ia() -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	if modo == "tiro_ao_alvo" or arrastando:
+		queue_redraw()           # o círculo do alvo e a mira acompanham a bila
 	if not jogada_ativa:
 		return
+	_checar_toques()
 	if frames_espera > 0:
 		frames_espera -= 1
 		return
-	for bila in bilas:
-		if bila.em_movimento:
-			return                       # ainda tem bila andando
+	if modo == "velocidade":
+		if bila_da_vez().em_movimento:
+			return                       # só espera a bila do jogador; sem travas no modo velocidade
+	else:
+		for bila in bilas:
+			if bila.em_movimento:
+				return                   # ainda tem bila andando
 	jogada_ativa = false
 	jogada_terminou.emit()
 
@@ -247,14 +337,14 @@ func _ao_bila_parar(bila: Bila) -> void:
 		_remover_bila(bila)
 
 
-func _remover_bila(bila: Bila) -> void:
+func _remover_bila(bila: Bila, duracao: float = 0.3) -> void:
 	if not bilas.has(bila):
 		return
 	bilas.erase(bila)
 	bila.collision_layer = 0   # deixa de colidir enquanto some
 	bila.collision_mask = 0
 	var tween := create_tween()
-	tween.tween_property(bila, "modulate:a", 0.0, 0.3)
+	tween.tween_property(bila, "modulate:a", 0.0, duracao)
 	tween.tween_callback(bila.queue_free)
 
 
@@ -268,6 +358,12 @@ func _contar_bilas_alvo() -> int:
 
 func _ao_terminar_jogada() -> void:
 	camera.pode_arrastar = true
+	if modo == "velocidade":
+		regras_velocidade.finalizar_jogada()
+		return
+	if modo == "tiro_ao_alvo":
+		regras_tiro.finalizar_jogada()
+		return
 	if gerenciador.fase == GerenciadorPartida.Fase.ORDEM:
 		# Mede onde a bila parou em relação à linha. Ultrapassar = passar da linha
 		# (a bila foi lançada para a esquerda, em direção a ela).
@@ -284,7 +380,7 @@ func _ao_ordem_definida(nova_ordem: Array[int]) -> void:
 		_teleportar(bilas_jogadores[i], posicoes_iniciais[i])
 	# E as bilas do triângulo voltam ao lugar, caso a disputa tenha mexido nelas.
 	for i in bilas_alvo.size():
-		if bilas.has(bilas_alvo[i]):
+		if is_instance_valid(bilas_alvo[i]) and bilas.has(bilas_alvo[i]):
 			_teleportar(bilas_alvo[i], posicoes_alvo[i])
 	var nomes := PackedStringArray()
 	for indice in nova_ordem:
@@ -304,8 +400,18 @@ func _ao_vez_mudar(_indice: int) -> void:
 
 
 func _atualizar_hud() -> void:
-	hud.atualizar(gerenciador.coletadas, gerenciador.vez_atual, cores_jogadores,
-		gerenciador.terminada, gerenciador.fase == GerenciadorPartida.Fase.ORDEM)
+	match modo:
+		"velocidade":
+			var texto_tempo := "Tempo: " + _formatar_tempo(regras_velocidade.tempo_restante)
+			if regras_velocidade.jogadas_restantes >= 0:
+				texto_tempo += "   Jogadas: %d" % regras_velocidade.jogadas_restantes
+			hud.atualizar_texto("Ticadas: %d/%d" % [regras_velocidade.ticadas, regras_velocidade.total_bilas],
+				texto_tempo, cores_jogadores[0])
+		"tiro_ao_alvo":
+			hud.atualizar_texto("Acertos: %d" % regras_tiro.acertos, "Tiro ao Alvo", cores_jogadores[0])
+		_:
+			hud.atualizar(gerenciador.coletadas, gerenciador.vez_atual, cores_jogadores,
+				gerenciador.terminada, gerenciador.fase == GerenciadorPartida.Fase.ORDEM)
 
 
 func _ao_partida_terminar(vencedor: int) -> void:
@@ -322,6 +428,67 @@ func _ao_partida_terminar(vencedor: int) -> void:
 	_atualizar_hud()
 
 
+func _formatar_tempo(segundos: float) -> String:
+	var total := int(ceil(segundos))
+	return "%d:%02d" % [floori(total / 60.0), total % 60]
+
+
+func _checar_toques() -> void:
+	# "Ticar" = a bila do jogador encostar em outra. Medimos pela distância entre os centros.
+	var bila := bila_da_vez()
+	var distancia_toque := bila.raio * 2.0 + 2.0
+	if modo == "velocidade":
+		for alvo in bilas_alvo.duplicate():
+			if bila.position.distance_to(alvo.position) <= distancia_toque:
+				bilas_alvo.erase(alvo)
+				_remover_bila(alvo, 0.1)                  # a bila ticada some na hora
+				regras_velocidade.registrar_tique()
+	elif modo == "tiro_ao_alvo":
+		if is_instance_valid(alvo_tiro) and bila.position.distance_to(alvo_tiro.position) <= distancia_toque:
+			regras_tiro.registrar_acerto()
+
+
+func _novo_alvo() -> void:
+	# Tiro ao Alvo: o alvo antigo some, a bila do jogador volta ao início e nasce outro alvo.
+	if alvo_tiro != null and is_instance_valid(alvo_tiro):
+		_remover_bila(alvo_tiro)
+		_teleportar(bila_da_vez(), inicio_tiro)
+	alvo_tiro = _criar_bila(_sortear_posicao_alvo(), Color.CORNFLOWER_BLUE)
+	camera.seguir(bila_da_vez())
+	queue_redraw()
+
+
+func _sortear_posicao_alvo() -> Vector2:
+	# Dentro do campo (com margem das paredes), nem perto demais nem longe demais da bila.
+	var area_segura := area_jogo.grow(-80.0)
+	for tentativa in 60:
+		var direcao := Vector2.RIGHT.rotated(randf() * TAU)
+		var posicao := inicio_tiro + direcao * randf_range(distancia_min_alvo, distancia_max_alvo)
+		if area_segura.has_point(posicao):
+			return posicao
+	return inicio_tiro + Vector2(distancia_min_alvo, 0.0)    # plano B, caso nada sirva
+
+
+func _ao_velocidade_terminar(venceu: bool) -> void:
+	var tem_menu := ResourceLoader.exists(cena_menu)
+	if venceu:
+		hud.mostrar_resultado("Vitória!", "Tempo gasto: %.1f s" % regras_velocidade.tempo_gasto,
+			Color.LIME_GREEN, tem_menu)
+	else:
+		var motivo := "Tempo esgotado!"
+		if regras_velocidade.jogadas_restantes == 0:
+			motivo = "Acabaram as jogadas!"
+		hud.mostrar_resultado(motivo, "Bilas ticadas: %d de %d" % [
+			regras_velocidade.ticadas, regras_velocidade.total_bilas], Color.TOMATO, tem_menu)
+	_atualizar_hud()
+
+
+func _ao_tiro_terminar() -> void:
+	hud.mostrar_resultado("Fim de jogo", "Acertos seguidos: %d" % regras_tiro.acertos,
+		Color.WHITE, ResourceLoader.exists(cena_menu))
+	_atualizar_hud()
+
+
 func _reiniciar() -> void:
 	get_tree().paused = false
 	get_tree().reload_current_scene()
@@ -335,12 +502,12 @@ func _voltar_ao_menu() -> void:
 
 
 func _draw() -> void:
-	draw_rect(area_jogo, Color("#d9c28f"))  # areia provisória
-	for ponto in pontos_areia:
-		draw_circle(ponto, 3.0, Color("#c4a96f"))
-	# A linha de lançamento é fixa e fica visível o jogo inteiro.
-	draw_line(Vector2(linha_x, area_jogo.position.y), Vector2(linha_x, area_jogo.end.y),
-		Color("#5a4630"), 6.0)
+	if modo == "classico":
+		# A linha de lançamento é fixa e fica visível o jogo inteiro.
+		draw_line(Vector2(linha_x, area_jogo.position.y), Vector2(linha_x, area_jogo.end.y),
+			Color("#5a4630"), 6.0)
+	if modo == "tiro_ao_alvo" and is_instance_valid(alvo_tiro):
+		draw_arc(alvo_tiro.position, alvo_tiro.raio + 10.0, 0.0, TAU, 48, Color.CRIMSON, 4.0)
 	if arrastando:
 		var vetor := _vetor_arrasto()
 		var origem := bila_da_vez().position

@@ -16,6 +16,7 @@ var detalhe: Label
 var botao_continuar: Button
 var botao_menu: Button
 var mostrando_resultado: bool = false
+var cor_atual: Color = Color(0, 0, 0, 0)   ## última cor aplicada aos textos do HUD
 var menu_disponivel: bool = false   ## a mesa liga quando a cena do menu existir
 
 
@@ -122,6 +123,24 @@ func atualizar(coletadas: Array[int], vez_atual: int, cores: Array[Color],
 	else:
 		vez.text = "Vez: Jogador %d" % (vez_atual + 1)
 	vez.add_theme_color_override("font_color", cores[vez_atual])
+
+
+func atualizar_texto(esquerda: String, direita: String, cor: Color) -> void:
+	## Para os modos de um jogador só: dois textos livres (esquerda e direita).
+	## Só altera o que mudou, porque mexer em cores e textos toda hora é caro.
+	if placares.is_empty():
+		var rotulo := _novo_label(24)
+		placar_caixa.add_child(rotulo)
+		placares.append(rotulo)
+	if placares[0].text != esquerda:
+		placares[0].text = esquerda
+	if vez.text != direita:
+		vez.text = direita
+	vez.visible = true
+	if cor != cor_atual:
+		cor_atual = cor
+		placares[0].add_theme_color_override("font_color", cor)
+		vez.add_theme_color_override("font_color", cor)
 
 
 func mostrar_aviso(texto: String) -> void:
