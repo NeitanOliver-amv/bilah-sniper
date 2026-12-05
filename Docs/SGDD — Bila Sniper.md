@@ -202,11 +202,14 @@ O objetivo é ticar todas as bilas do campo antes que o cronômetro chegue a zer
 #### Regras
 
 - *O campo é gerado com um conjunto predefinido de bilas.*
-- *Ticar uma bila exige apenas tocá-la.*
-- *A bila do jogador permanece no local em que parou entre uma jogada e outra.*
+- *Ticar uma bila exige apenas tocá-la, e a bila ticada some na hora.*
+- *A bila do jogador permanece no local em que parou entre uma jogada e outra, e o próximo lançamento é liberado assim que ela para, sem esperar outras bilas.*
 - **O tempo máximo varia conforme a dificuldade.**
 - *Uma configuração de exemplo estabelece o limite de 2 minutos.*
-- *Uma variação pode combinar tempo e quantidade de jogadas, por exemplo, 2 minutos e 3 jogadas.*
+- *Há três dificuldades:*
+  - **Padrão:** 2 minutos.
+  - **Desafio:** 2 minutos e 3 jogadas.
+  - **Sem parar:** 2 minutos, e o jogador pode mirar e lançar de novo mesmo com a bila em movimento; o novo lançamento substitui o movimento atual.
 
 Este é o único modo da V1 com limite de tempo.
 
@@ -230,8 +233,8 @@ O objetivo é acertar o maior número possível de bilas-alvo consecutivamente, 
 A posição sorteada deve respeitar as seguintes restrições:
 
 - *Não pode haver colisão com pedras ou outras peças do cenário.*
-- *Deve existir uma distância mínima entre o alvo e a bila do jogador.*
-- *O valor da distância mínima será ajustado durante os testes.*
+- *Deve existir uma distância mínima e uma máxima entre o alvo e a bila do jogador, para que o alvo seja sempre alcançável.*
+- *Os valores das distâncias serão ajustados durante os testes.*
 
 #### Regras de jogada
 
@@ -266,7 +269,7 @@ A interface oferece os seguintes botões:
 - **Reiniciar**
 - **Voltar ao menu**
 
-Também devem existir uma **tela de pausa** e uma **tela de comandos**, além de botões **Voltar** nas telas de seleção.
+A **tela de pausa**, acessada com a tecla ESC, oferece Continuar, Reiniciar e Voltar ao menu. Também devem existir uma **tela de comandos** e botões **Voltar** nas telas de seleção.
 
 ---
 
@@ -299,6 +302,7 @@ A tela de Conquistas será o ponto de partida para essa coleção.
 - [ ] **Tela de seleção de skin da bila.**
 - [ ] **Tela de seleção de cenário:** uma opção na V1.
 - [ ] **Tela de aposta de bilas:** seletor de 1 a 6.
+- [ ] **Tela de dificuldade:** Padrão, Desafio e Sem parar (modo Velocidade).
 - [ ] **Tela de pausa.**
 - [ ] **Tela de comandos.**
 - [ ] **Tela de resultado:** contagem final de bilas, tempo gasto ou sequência de acertos, conforme o modo.
@@ -381,9 +385,9 @@ A tela de Conquistas será o ponto de partida para essa coleção.
 #### Modo Velocidade
 
 - [ ] Geração de campo com conjunto predefinido de bilas.
-- [ ] Detecção de bila ticada por contato.
+- [ ] Detecção de bila ticada por contato; a bila ticada some na hora.
 - [ ] Cronômetro com tempo máximo configurável por dificuldade.
-- [ ] Limite opcional de jogadas.
+- [ ] Limite opcional de jogadas e dificuldade Sem parar (novo lançamento com a bila em movimento).
 - [ ] Condições de vitória e derrota por tempo ou jogadas.
 - [ ] Registro do tempo gasto ao concluir o objetivo.
 
@@ -391,7 +395,7 @@ A tela de Conquistas será o ponto de partida para essa coleção.
 
 - [ ] Sorteio de uma bila-alvo em posição aleatória dentro do cenário.
 - [ ] Validação da posição do alvo para evitar colisões com peças do cenário.
-- [ ] Validação da distância mínima entre alvo e bila do jogador.
+- [ ] Validação das distâncias mínima e máxima entre alvo e bila do jogador.
 - [ ] Limite de uma tacada por alvo.
 - [ ] Retorno da bila do jogador à posição inicial fixa após cada tacada.
 - [ ] Sorteio de um novo alvo após cada acerto.
@@ -425,7 +429,7 @@ A primeira versão prioriza um jogo funcional com três modos selecionáveis, co
 **Funcionalidades principais:**
 
 1. Clássico Triângulo contra IA.
-2. Velocidade com cronômetro e limite opcional de jogadas.
+2. Velocidade com cronômetro, limite opcional de jogadas e dificuldade Sem parar.
 3. Tiro ao Alvo com sequência de acertos.
 4. Seleção de skin e cenário.
 5. Física básica de lançamento, atrito e colisão, em campo maior que a tela com câmera que acompanha a bila.
