@@ -1,5 +1,5 @@
 extends Node2D
-## Etapa 6: IA simples para o Jogador 2.
+## Etapa 8: menus; a partida usa as escolhas do menu.
 ## Arraste o mouse para trás (como na sinuca) e solte para lançar.
 ## Botão direito arrastando = olhar em volta. Tecla R reinicia.
 
@@ -12,7 +12,8 @@ signal jogada_terminou   ## emitido quando TODAS as bilas pararam depois de um l
 @export var quantidade_jogadores: int = 2
 @export var jogadores_ia: Array[bool] = [false, true]   ## true = esse jogador é controlado pela IA
 @export var pausa_ia: float = 1.2                       ## segundos que a IA espera antes de lançar
-@export var inicio_disputa: float = 300.0      ## do centro do triângulo até onde se lança na disputa de ordem
+@export_file("*.tscn") var cena_menu: String = "res://menu/menu.tscn"   ## destino do botão Voltar ao menu
+@export var inicio_disputa: float = 450.0      ## do centro do triângulo até onde se lança na disputa de ordem
 @export var distancia_disputa: float = 800.0   ## do ponto de lançamento da disputa até a linha
 @export var recuo_inicial: float = 100.0       ## quanto o ponto de partida da PARTIDA fica atrás da linha
 
@@ -38,6 +39,12 @@ var ponto_atual: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
+	# Se a partida veio do menu, usa as escolhas feitas lá (aposta e skins).
+	# Rodando a cena direto (F6), vale o que está no Inspetor.
+	if GameState.configurada:
+		apostas_por_lado = GameState.aposta
+		cores_jogadores = [GameState.SKINS[GameState.skin],
+			GameState.SKINS[GameState.skin_do_adversario()]]
 	_criar_areia()
 	_criar_paredes(area_jogo)
 
@@ -63,6 +70,9 @@ func _ready() -> void:
 
 	hud = Hud.new()
 	add_child(hud)
+	hud.menu_disponivel = ResourceLoader.exists(cena_menu)
+	hud.reiniciar_pedido.connect(_reiniciar)
+	hud.menu_pedido.connect(_voltar_ao_menu)
 
 	camera = CamaraJogo.new()
 	add_child(camera)
@@ -279,11 +289,11 @@ func _ao_ordem_definida(nova_ordem: Array[int]) -> void:
 	var nomes := PackedStringArray()
 	for indice in nova_ordem:
 		nomes.append("J%d" % (indice + 1))
-	hud.mostrar_final("Ordem: " + " → ".join(nomes))
+	hud.mostrar_aviso("Ordem: " + " → ".join(nomes))
 	queue_redraw()
 	await get_tree().create_timer(2.5).timeout
 	if not gerenciador.terminada:
-		hud.mostrar_final(" ")
+		hud.mostrar_aviso(" ")
 
 
 func _ao_vez_mudar(_indice: int) -> void:
@@ -299,11 +309,29 @@ func _atualizar_hud() -> void:
 
 
 func _ao_partida_terminar(vencedor: int) -> void:
+	var partes := PackedStringArray()
+	for i in quantidade_jogadores:
+		partes.append("J%d: %d bilas" % [i + 1, gerenciador.coletadas[i]])
+	var detalhe := "  ·  ".join(partes)
+	var tem_menu := ResourceLoader.exists(cena_menu)
 	if vencedor == -1:
-		hud.mostrar_final("Empate!  (R para reiniciar)")
+		hud.mostrar_resultado("Empate!", detalhe, Color.WHITE, tem_menu)
 	else:
-		hud.mostrar_final("Jogador %d venceu!  (R para reiniciar)" % (vencedor + 1))
+		hud.mostrar_resultado("Jogador %d venceu!" % (vencedor + 1), detalhe,
+			cores_jogadores[vencedor], tem_menu)
 	_atualizar_hud()
+
+
+func _reiniciar() -> void:
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+func _voltar_ao_menu() -> void:
+	if not ResourceLoader.exists(cena_menu):
+		return                       # o menu será criado na etapa 8
+	get_tree().paused = false
+	get_tree().change_scene_to_file(cena_menu)
 
 
 func _draw() -> void:
