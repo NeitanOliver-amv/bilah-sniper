@@ -15,8 +15,8 @@ signal jogada_terminou   ## emitido quando TODAS as bilas pararam depois de um l
 @export var jogadores_ia: Array[bool] = [false, true]   ## true = esse jogador é controlado pela IA
 @export var pausa_ia: float = 1.2                       ## segundos que a IA espera antes de lançar
 @export_file("*.tscn") var cena_menu: String = "res://menu/menu.tscn"   ## destino do botão Voltar ao menu
-@export var inicio_disputa: float = 450.0      ## do centro do triângulo até onde se lança na disputa de ordem
-@export var distancia_disputa: float = 1000.0   ## do ponto de lançamento da disputa até a linha
+@export var inicio_disputa: float = 100.0      ## do centro do triângulo até onde se lança na disputa de ordem
+@export var distancia_disputa: float = 800.0   ## do ponto de lançamento da disputa até a linha
 @export var recuo_inicial: float = 100.0       ## quanto o ponto de partida da PARTIDA fica atrás da linha
 
 # Velocidade
@@ -32,7 +32,8 @@ signal jogada_terminou   ## emitido quando TODAS as bilas pararam depois de um l
 @export var distancia_min_alvo: float = 250.0           ## alvo nunca nasce mais perto que isto
 @export var distancia_max_alvo: float = 650.0           ## nem mais longe (precisa ser alcançável)
 
-var cores_jogadores: Array[Color] = [Color.ORANGE, Color.LIME_GREEN]
+var cores_jogadores: Array[Color] = [Color.ORANGE, Color.MEDIUM_SPRING_GREEN]
+var indices_skins: Array[int] = [0, 1]   ## qual skin (sprite) cada jogador usa
 var bilas: Array[Bila] = []              ## todas as bilas em jogo
 var bilas_jogadores: Array[Bila] = []    ## uma bila de lançamento por jogador
 var posicoes_iniciais: Array[Vector2] = []   ## ponto de partida de cada jogador, atrás da linha
@@ -64,8 +65,8 @@ func _ready() -> void:
 	if GameState.configurada:
 		modo = GameState.modo
 		apostas_por_lado = GameState.aposta
-		cores_jogadores = [GameState.SKINS[GameState.skin],
-			GameState.SKINS[GameState.skin_do_adversario()]]
+		indices_skins = [GameState.skin, GameState.skin_do_adversario()]
+		cores_jogadores = [GameState.SKINS[indices_skins[0]], GameState.SKINS[indices_skins[1]]]
 	_criar_areia()
 	_criar_paredes(area_jogo)
 
@@ -115,11 +116,12 @@ func _preparar_classico() -> void:
 	for i in quantidade_jogadores:
 		var y := area_jogo.get_center().y + (i - (quantidade_jogadores - 1) / 2.0) * 100.0
 		posicoes_iniciais.append(Vector2(x_inicial, y))              # onde a partida começa
-		bilas_jogadores.append(_criar_bila(Vector2(x_disputa, y), cores_jogadores[i]))
+		bilas_jogadores.append(_criar_bila(Vector2(x_disputa, y), cores_jogadores[i],
+			GameState.textura_skin(indices_skins[i])))
 
 	var posicoes := triangulo.posicoes_para_bilas(apostas_por_lado * 2, 16.0)
 	for posicao in posicoes:
-		bilas_alvo.append(_criar_bila(posicao, Color.CORNFLOWER_BLUE))
+		bilas_alvo.append(_criar_bila(posicao, Color.CORNFLOWER_BLUE, GameState.textura_alvo()))
 		posicoes_alvo.append(posicao)
 	_posicionar_camera_inicial()
 
@@ -142,9 +144,10 @@ func _preparar_classico() -> void:
 
 
 func _preparar_velocidade() -> void:
-	bilas_jogadores.append(_criar_bila(inicio_velocidade, cores_jogadores[0]))
+	bilas_jogadores.append(_criar_bila(inicio_velocidade, cores_jogadores[0],
+		GameState.textura_skin(indices_skins[0])))
 	for posicao in layout_velocidade:
-		bilas_alvo.append(_criar_bila(posicao, Color.CORNFLOWER_BLUE))
+		bilas_alvo.append(_criar_bila(posicao, Color.CORNFLOWER_BLUE, GameState.textura_alvo()))
 	_posicionar_camera_inicial()
 
 	regras_velocidade = RegrasVelocidade.new()
@@ -160,7 +163,8 @@ func _preparar_velocidade() -> void:
 
 
 func _preparar_tiro() -> void:
-	bilas_jogadores.append(_criar_bila(inicio_tiro, cores_jogadores[0]))
+	bilas_jogadores.append(_criar_bila(inicio_tiro, cores_jogadores[0],
+		GameState.textura_skin(indices_skins[0])))
 	_posicionar_camera_inicial()
 
 	regras_tiro = RegrasTiroAoAlvo.new()
@@ -177,15 +181,24 @@ func _criar_areia() -> void:
 	# A areia é um nó à parte, desenhado uma única vez (a mesa só redesenha mira e alvo).
 	var areia := Areia.new()
 	areia.area = area_jogo
+	areia.textura = GameState.textura_cenario()          # null = areia de pontinhos
+	areia.escala_textura = GameState.escala_cenario()
 	areia.show_behind_parent = true      # fica atrás do que a mesa e as bilas desenham
 	add_child(areia)
 
 
-func _criar_bila(posicao: Vector2, cor: Color) -> Bila:
+func _criar_bila(posicao: Vector2, cor: Color, textura: Texture2D = null) -> Bila:
 	var bila := Bila.new()
 	bila.position = posicao
 	bila.cor = cor
+	if textura != null:
+		bila.cor = Color(0, 0, 0, 0)         # com sprite, não precisa do círculo colorido
 	add_child(bila)
+	if textura != null:
+		var sprite := Sprite2D.new()
+		sprite.texture = textura
+		sprite.scale = Vector2.ONE * (bila.raio * 2.0 / textura.get_width())   # ajusta ao tamanho da bila
+		bila.add_child(sprite)
 	bilas.append(bila)
 	bila.parou.connect(_ao_bila_parar.bind(bila))
 	return bila
@@ -415,6 +428,7 @@ func _atualizar_hud() -> void:
 
 
 func _ao_partida_terminar(vencedor: int) -> void:
+	Conquistas.registrar_bilas(gerenciador.coletadas[0])   # bilas do Jogador 1 vão para o total
 	var partes := PackedStringArray()
 	for i in quantidade_jogadores:
 		partes.append("J%d: %d bilas" % [i + 1, gerenciador.coletadas[i]])
@@ -453,7 +467,7 @@ func _novo_alvo() -> void:
 	if alvo_tiro != null and is_instance_valid(alvo_tiro):
 		_remover_bila(alvo_tiro)
 		_teleportar(bila_da_vez(), inicio_tiro)
-	alvo_tiro = _criar_bila(_sortear_posicao_alvo(), Color.CORNFLOWER_BLUE)
+	alvo_tiro = _criar_bila(_sortear_posicao_alvo(), Color.CORNFLOWER_BLUE, GameState.textura_alvo())
 	camera.seguir(bila_da_vez())
 	queue_redraw()
 
@@ -472,8 +486,11 @@ func _sortear_posicao_alvo() -> Vector2:
 func _ao_velocidade_terminar(venceu: bool) -> void:
 	var tem_menu := ResourceLoader.exists(cena_menu)
 	if venceu:
-		hud.mostrar_resultado("Vitória!", "Tempo gasto: %.1f s" % regras_velocidade.tempo_gasto,
-			Color.LIME_GREEN, tem_menu)
+		var recorde := Conquistas.registrar_tempo(GameState.dificuldade, regras_velocidade.tempo_gasto)
+		var detalhe := "Tempo gasto: %.1f s" % regras_velocidade.tempo_gasto
+		if recorde:
+			detalhe += "\nNovo recorde!"
+		hud.mostrar_resultado("Vitória!", detalhe, Color.LIME_GREEN, tem_menu)
 	else:
 		var motivo := "Tempo esgotado!"
 		if regras_velocidade.jogadas_restantes == 0:
@@ -484,8 +501,10 @@ func _ao_velocidade_terminar(venceu: bool) -> void:
 
 
 func _ao_tiro_terminar() -> void:
-	hud.mostrar_resultado("Fim de jogo", "Acertos seguidos: %d" % regras_tiro.acertos,
-		Color.WHITE, ResourceLoader.exists(cena_menu))
+	var detalhe := "Acertos seguidos: %d" % regras_tiro.acertos
+	if Conquistas.registrar_sequencia(regras_tiro.acertos):
+		detalhe += "\nNovo recorde!"
+	hud.mostrar_resultado("Fim de jogo", detalhe, Color.WHITE, ResourceLoader.exists(cena_menu))
 	_atualizar_hud()
 
 

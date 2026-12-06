@@ -20,6 +20,7 @@ var historico: Array[String] = []        ## telas visitadas, para o botão Volta
 var pontos_fundo: PackedVector2Array = PackedVector2Array()
 var deslocamento: float = 0.0
 var rotulo_aposta: Label
+var rotulo_conquistas: Label
 
 
 func _ready() -> void:
@@ -78,8 +79,9 @@ func _montar_telas() -> void:
 	_botao(skin, "Continuar", func() -> void: _ir_para("cenario"))
 
 	var cenario := _nova_tela("cenario", "Escolha o cenário")
-	_botao(cenario, "Areia", _escolher_cenario.bind(0))
-	_botao(cenario, "Mais cenários (em breve)", Callable(), true)
+	for i in GameState.CENARIOS.size():
+		var nome_cenario: String = GameState.CENARIOS[i]["nome"]
+		_botao(cenario, nome_cenario, _escolher_cenario.bind(i))
 
 	var aposta := _nova_tela("aposta", "Aposta de bilas")
 	rotulo_aposta = _label(aposta, 28, " ")
@@ -100,7 +102,9 @@ func _montar_telas() -> void:
 	_botao(dificuldade, "Sem parar: 2 minutos, tiros contínuos", _escolher_dificuldade.bind(2))
 
 	var conquistas := _nova_tela("conquistas", "Conquistas")
-	_label(conquistas, 24, "Total de bilas conquistadas, melhor tempo no Velocidade\ne maior sequência no Tiro ao Alvo.\n\nEm breve.")
+	rotulo_conquistas = _label(conquistas, 24, " ")
+	_atualizar_conquistas()
+	_botao(conquistas, "Zerar conquistas", _zerar_conquistas)
 
 	var configuracoes := _nova_tela("configuracoes", "Configurações")
 	_label(configuracoes, 24, "Volume")
@@ -162,6 +166,13 @@ func _botao_skin(indice: int, grupo: ButtonGroup) -> Button:
 	botao.custom_minimum_size = Vector2(90, 90)
 	botao.tooltip_text = GameState.NOMES_SKINS[indice]
 	var cor := GameState.SKINS[indice]
+	var textura := GameState.textura_skin(indice)
+	if textura != null:
+		cor = Color(0, 0, 0, 0)                       # com sprite, o fundo do botão é transparente
+		botao.icon = textura
+		botao.expand_icon = true
+		botao.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		botao.add_theme_constant_override("icon_max_width", 76)
 	botao.add_theme_stylebox_override("normal", _estilo_skin(cor, 0))
 	botao.add_theme_stylebox_override("hover", _estilo_skin(cor, 0))
 	botao.add_theme_stylebox_override("pressed", _estilo_skin(cor, 6))   # selecionada: borda branca
@@ -215,6 +226,29 @@ func _escolher_cenario(indice: int) -> void:
 func _escolher_dificuldade(nivel: int) -> void:
 	GameState.dificuldade = nivel
 	_iniciar_partida()
+
+
+func _atualizar_conquistas() -> void:
+	Conquistas.carregar()
+	var nomes := ["Padrão", "Desafio", "Sem parar"]
+	var linhas := PackedStringArray()
+	linhas.append("Total de bilas conquistadas: %d" % Conquistas.total_bilas)
+	linhas.append("")
+	linhas.append("Melhor tempo no Velocidade")
+	for i in nomes.size():
+		var tempo := Conquistas.melhor_tempo[i]
+		var texto := "—"
+		if tempo > 0.0:
+			texto = "%.1f s" % tempo
+		linhas.append("%s: %s" % [nomes[i], texto])
+	linhas.append("")
+	linhas.append("Maior sequência no Tiro ao Alvo: %d" % Conquistas.maior_sequencia)
+	rotulo_conquistas.text = "\n".join(linhas)
+
+
+func _zerar_conquistas() -> void:
+	Conquistas.zerar()
+	_atualizar_conquistas()
 
 
 func _ao_mudar_aposta(valor: float) -> void:
